@@ -7,6 +7,7 @@
     "dev": "tsx server/index.ts",
     "start": "node dist-server/index.js",
     "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit",
     "build:web": "vite build",
     "build:server": "node scripts/build-server.mjs",
     "build": "npm run build:web && npm run build:server",

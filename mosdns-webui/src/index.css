@@ -1,14 +1,161 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: ui-sans-serif, system-ui, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, monospace;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  color-scheme: light;
+
+  /* Background Surfaces */
+  --bg-canvas: #f4f5f7;
+  --bg-header: rgba(255, 255, 255, 0.85);
+  --bg-card: #ffffff;
+  --bg-elevated: #f4f4f5;
+  --bg-input: #ffffff;
+  --bg-popover: #ffffff;
+
+  /* Borders & Dividers */
+  --border-subtle: #e4e4e7;
+  --border-input: #d4d4d8;
+  --border-hover: #a1a1aa;
+
+  /* Typography */
+  --text-primary: #18181b;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
+
+  /* Semantic & Interactive Tokens */
+  --btn-primary-bg: #2563eb;
+  --btn-primary-hover: #1d4ed8;
+  --btn-primary-text: #f8fafc;
+  --btn-primary-disabled-bg: rgba(37, 99, 235, 0.4);
+  --btn-primary-disabled-text: rgba(248, 250, 252, 0.7);
+
+  --btn-secondary-bg: #ffffff;
+  --btn-secondary-hover: #f4f4f5;
+  --btn-secondary-border: #d4d4d8;
+  --btn-secondary-text: #27272a;
+
+  --status-running-bg: rgba(16, 185, 129, 0.1);
+  --status-running-text: #047857;
+  --status-running-border: rgba(16, 185, 129, 0.28);
+
+  --danger-bg: rgba(244, 63, 94, 0.08);
+  --danger-hover-bg: rgba(244, 63, 94, 0.14);
+  --danger-border: rgba(244, 63, 94, 0.22);
+  --danger-text: #be123c;
+  --danger-hover-text: #9f1239;
+
+  --focus-border: #3b82f6;
+  --focus-ring: 0 0 0 2px rgba(59, 130, 246, 0.35);
+}
+
+.dark {
+  color-scheme: dark;
+
+  /* Background Surfaces */
+  --bg-canvas: #09090b;
+  --bg-header: rgba(9, 9, 11, 0.8);
+  --bg-card: #141417;
+  --bg-elevated: #1f1f23;
+  --bg-input: #0c0c0e;
+  --bg-popover: #1c1c21;
+
+  /* Borders & Dividers */
+  --border-subtle: #27272a;
+  --border-input: #2e2e32;
+  --border-hover: #3f3f46;
+
+  /* Typography */
+  --text-primary: #f4f4f5;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+
+  /* Semantic & Interactive Tokens */
+  --btn-primary-bg: #2563eb;
+  --btn-primary-hover: #3b82f6;
+  --btn-primary-text: #f8fafc;
+  --btn-primary-disabled-bg: rgba(30, 58, 138, 0.4);
+  --btn-primary-disabled-text: rgba(147, 197, 253, 0.5);
+
+  --btn-secondary-bg: #27272a;
+  --btn-secondary-hover: #323236;
+  --btn-secondary-border: #3f3f46;
+  --btn-secondary-text: #e4e4e7;
+
+  --status-running-bg: rgba(16, 185, 129, 0.12);
+  --status-running-text: #34d399;
+  --status-running-border: rgba(16, 185, 129, 0.25);
+
+  --danger-bg: rgba(244, 63, 94, 0.1);
+  --danger-hover-bg: rgba(244, 63, 94, 0.2);
+  --danger-border: rgba(244, 63, 94, 0.25);
+  --danger-text: #fb7185;
+  --danger-hover-text: #fda4af;
+
+  --focus-border: #3b82f6;
+  --focus-ring: 0 0 0 2px rgba(59, 130, 246, 0.35);
 }
 
 @layer base {
   body {
     @apply antialiased;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  summary {
+    cursor: pointer;
+  }
+}
+
+/* Controlled theme transition only during manual toggle */
+html.theme-transition *,
+html.theme-transition *::before,
+html.theme-transition *::after {
+  transition-property: background-color, border-color, color;
+  transition-duration: 180ms;
+  transition-timing-function: ease;
+}
+
+/* Focus ring utilities */
+.ui-focus-ring:focus,
+.ui-focus-ring:focus-visible {
+  outline: none;
+  border-color: var(--focus-border);
+  box-shadow: var(--focus-ring);
+}
+
+/* Custom slim scrollbar for dark mode */
+.dark {
+  scrollbar-width: thin;
+  scrollbar-color: #3f3f46 transparent;
+}
+
+.dark ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.dark ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background-color: #3f3f46;
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background-color: #52525b;
 }
 
 [data-user-role="viewer"] .write-action {

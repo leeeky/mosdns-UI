@@ -1,19 +1,22 @@
-import { useEffect, useState } from "react";
-import {
-  Save, Power, Server, Shield, Globe, Plus, Trash2, Database,
-} from "lucide-react";
-import { motion, AnimatePresence } from "motion/react";
+import { useEffect, useMemo, useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { api } from "../../lib/api-client";
 import { toast } from "../../stores/toast-store";
 import LoadingSpinner from "../../components/ui/LoadingSpinner";
-import FormInput from "../../components/ui/FormInput";
-import Button from "../../components/ui/Button";
+import StickyTopbar, { NAV_SECTIONS, type SectionId } from "./StickyTopbar";
 import SmartDnsPanel from "./SmartDnsPanel";
 import ProxyDnsPanel from "./ProxyDnsPanel";
 import DnsCachePanel from "./DnsCachePanel";
 import DnsTestPanel from "./DnsTestPanel";
+import type { ResolvedTheme, ThemePreference } from "../../App";
 import type { DnsConfig, DnsStatus, SmartDnsConfig, StaticHostRecord, SyncResult } from "./types";
+
+interface DNSProps {
+  themePreference: ThemePreference;
+  resolvedTheme: ResolvedTheme;
+  onSelectTheme: (pref: ThemePreference) => void;
+}
 
 type ConfigResponse = DnsConfig | { config?: DnsConfig };
 type SyncResponse = Partial<SyncResult> & {
@@ -77,6 +80,26 @@ function extractDnsConfig(value: unknown): DnsConfig | null {
   if (!value || typeof value !== "object") return null;
   const maybeWrapped = value as { config?: unknown };
   return isDnsConfig(maybeWrapped.config) ? normalizeClientConfig(maybeWrapped.config) : null;
+}
+
+function serializePersistedConfig(config: DnsConfig): string {
+  return JSON.stringify({
+    mode: config.mode,
+    listenAddress: config.listenAddress,
+    listenAddresses: config.listenAddresses,
+    listenPort: config.listenPort,
+    staticHosts: config.staticHosts,
+    smart: {
+      localDnsServers: config.smart.localDnsServers,
+      remoteDnsServers: config.smart.remoteDnsServers,
+      rules: config.smart.rules,
+      syncCron: config.smart.syncCron,
+    },
+    proxy: {
+      defaultDnsServers: config.proxy.defaultDnsServers,
+      rules: config.proxy.rules,
+    },
+  });
 }
 
 function getRunningFromStatus(status: Partial<DnsStatus> | null | undefined): boolean | null {
@@ -159,15 +182,25 @@ function getSaveValidationMessage(config: DnsConfig): string | null {
   return null;
 }
 
-export default function DNS() {
+const inputBaseClass =
+  "ui-focus-ring h-8 min-w-0 flex-1 rounded border border-[var(--border-input)] bg-[var(--bg-input)] px-2.5 font-mono text-xs tabular-nums text-[var(--text-primary)] placeholder:font-sans placeholder:text-[var(--text-muted)] hover:border-[var(--border-hover)] transition-colors duration-150";
+
+const iconDeleteClass =
+  "ui-focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] text-[var(--text-muted)] transition-colors duration-150 hover:border-[var(--danger-border)] hover:bg-[var(--danger-bg)] hover:text-[var(--danger-text)]";
+
+const iconAddClass =
+  "ui-focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded border border-[var(--btn-secondary-border)] bg-[var(--btn-secondary-bg)] text-[var(--btn-secondary-text)] transition-colors duration-150 hover:bg-[var(--btn-secondary-hover)] hover:border-[var(--border-hover)]";
+
+export default function DNS({ themePreference, resolvedTheme, onSelectTheme }: DNSProps) {
   const [config, setConfig] = useState<DnsConfig | null>(null);
+  const [savedSnapshot, setSavedSnapshot] = useState<string>("");
+  const [activeSection, setActiveSection] = useState<SectionId>("section-network");
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isToggling, setIsToggling] = useState(false);
   const [isCronUpdating, setIsCronUpdating] = useState(false);
   const [serviceRunning, setServiceRunning] = useState<boolean | null>(null);
-  const [dnsStatus, setDnsStatus] = useState<DnsStatus | null>(null);
   const [newLocalUpstream, setNewLocalUpstream] = useState("");
   const [newRemoteUpstream, setNewRemoteUpstream] = useState("");
   const [newProxyUpstream, setNewProxyUpstream] = useState("");
@@ -180,17 +213,17 @@ export default function DNS() {
           api.get<DnsStatus>("/dns/status"),
         ]);
 
-        let nextConfig: DnsConfig | null = null;
-
         if (configResult.status === "fulfilled") {
-          nextConfig = extractDnsConfig(configResult.value);
-          if (nextConfig) setConfig(nextConfig);
+          const nextConfig = extractDnsConfig(configResult.value);
+          if (nextConfig) {
+            setConfig(nextConfig);
+            setSavedSnapshot(serializePersistedConfig(nextConfig));
+          }
         } else {
           console.error(configResult.reason);
         }
 
         if (statusResult.status === "fulfilled") {
-          setDnsStatus(statusResult.value);
           const running = getRunningFromStatus(statusResult.value);
           if (running !== null) {
             setServiceRunning(running);
@@ -204,12 +237,55 @@ export default function DNS() {
         setIsLoading(false);
       }
     };
-    fetchInitialState();
+    void fetchInitialState();
   }, []);
+
+  // ScrollSpy linkage
+  useEffect(() => {
+    if (isLoading || !config) return;
+
+    const sectionIds = NAV_SECTIONS.map((s) => s.id);
+    const updateActiveFromScroll = () => {
+      const scrollBottom = window.innerHeight + window.scrollY;
+      const docHeight = document.documentElement.scrollHeight;
+      if (docHeight - scrollBottom < 36) {
+        setActiveSection(sectionIds[sectionIds.length - 1]!);
+        return;
+      }
+
+      const offset = 96;
+      let current: SectionId = sectionIds[0]!;
+      for (const id of sectionIds) {
+        const el = document.getElementById(id);
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.top <= offset) {
+          current = id;
+        }
+      }
+      setActiveSection(current);
+    };
+
+    updateActiveFromScroll();
+    window.addEventListener("scroll", updateActiveFromScroll, { passive: true });
+    return () => window.removeEventListener("scroll", updateActiveFromScroll);
+  }, [isLoading, config]);
+
+  const isDirty = useMemo(() => {
+    if (!config || !savedSnapshot) return false;
+    return serializePersistedConfig(config) !== savedSnapshot;
+  }, [config, savedSnapshot]);
+
+  const navigateToSection = (id: SectionId) => {
+    setActiveSection(id);
+    const el = document.getElementById(id);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
 
   const refreshStatus = async () => {
     const status = await api.get<DnsStatus>("/dns/status");
-    setDnsStatus(status);
     const running = getRunningFromStatus(status);
     if (running !== null) {
       setServiceRunning(running);
@@ -218,20 +294,18 @@ export default function DNS() {
     return null;
   };
 
-  // ---- Loading ----
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center min-h-[400px]">
+      <div className="min-h-screen flex items-center justify-center">
         <LoadingSpinner size="lg" className="py-12" />
       </div>
     );
   }
 
-  // ---- Error ----
   if (!config) {
     return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <p className="text-slate-400">加载 DNS 配置失败，请稍后重试</p>
+      <div className="min-h-screen flex items-center justify-center">
+        <p className="text-sm text-[var(--text-secondary)]">加载 DNS 配置失败，请稍后重试</p>
       </div>
     );
   }
@@ -337,7 +411,6 @@ export default function DNS() {
     );
   };
 
-  // ---- API handlers ----
   const handleSave = async () => {
     const validationMessage = getSaveValidationMessage(config);
     if (validationMessage) {
@@ -351,6 +424,9 @@ export default function DNS() {
       const savedConfig = extractDnsConfig(res);
       if (savedConfig) {
         setConfig(savedConfig);
+        setSavedSnapshot(serializePersistedConfig(savedConfig));
+      } else {
+        setSavedSnapshot(serializePersistedConfig(config));
       }
       await refreshStatus().catch((e) => console.error(e));
       toast.success("DNS 配置已保存并应用");
@@ -460,258 +536,273 @@ export default function DNS() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* 顶部操作栏 */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="flex items-center gap-2">
-            {config.mode === "smart" ? (
-              <Shield className="w-4 h-4 text-cyan-400" />
-            ) : (
-              <Globe className="w-4 h-4 text-indigo-400" />
+    <>
+      <StickyTopbar
+        activeSection={activeSection}
+        onNavigate={navigateToSection}
+        serviceRunning={serviceRunning}
+        isToggling={isToggling}
+        onToggleService={handleToggle}
+        isDirty={isDirty}
+        isSaving={isSaving}
+        onSave={handleSave}
+        themePreference={themePreference}
+        resolvedTheme={resolvedTheme}
+        onSelectTheme={onSelectTheme}
+      />
+
+      <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 space-y-6">
+        {/* 分组 1：系统配置（需保存生效） */}
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div className="flex items-baseline gap-2.5">
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                系统配置
+              </h2>
+              <span className="text-xs text-[var(--text-secondary)]">
+                修改以下参数后，需点击顶栏“保存配置”生效
+              </span>
+            </div>
+            {isDirty && (
+              <span className="text-xs font-medium text-amber-600 dark:text-amber-400">
+                存在未保存的修改
+              </span>
             )}
-            <h3 className="text-sm font-semibold text-white">解析模式</h3>
-          </div>
-          <div className="w-full sm:w-[360px] p-1 bg-white/5 rounded-2xl backdrop-blur-md flex">
-            <button
-              onClick={() =>
-                setConfig((prev) =>
-                  prev ? { ...prev, mode: "smart" } : prev,
-                )
-              }
-              className={cn(
-                "flex-1 py-3 px-4 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2",
-                config.mode === "smart"
-                  ? "bg-cyan-500 text-slate-950 shadow-lg shadow-cyan-500/20"
-                  : "text-slate-400 hover:text-white hover:bg-white/10",
-              )}
-            >
-              <Shield className="w-4 h-4" />
-              智能 DNS
-            </button>
-            <button
-              onClick={() =>
-                setConfig((prev) =>
-                  prev ? { ...prev, mode: "proxy" } : prev,
-                )
-              }
-              className={cn(
-                "flex-1 py-3 px-4 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2",
-                config.mode === "proxy"
-                  ? "bg-indigo-500 text-slate-950 shadow-lg shadow-indigo-500/20"
-                  : "text-slate-400 hover:text-white hover:bg-white/10",
-              )}
-            >
-              <Globe className="w-4 h-4" />
-              代理 DNS
-            </button>
-          </div>
-        </div>
-
-        <div className="flex justify-end gap-2">
-          <Button
-            variant="primary"
-            icon={<Save className="w-4 h-4" />}
-            onClick={handleSave}
-            disabled={isSaving}
-            className="write-action"
-          >
-            {isSaving ? "保存中…" : "保存配置"}
-          </Button>
-          <button
-            onClick={handleToggle}
-            className={cn(
-              "write-action px-4 py-2.5 rounded-xl font-bold flex items-center gap-2 transition-all shadow-lg text-sm",
-              serviceRunning === true
-                ? "bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/20"
-                : "bg-slate-600 hover:bg-slate-500 text-white shadow-slate-500/20",
-            )}
-            disabled={isToggling}
-          >
-            <Power className="w-4 h-4" />
-            {isToggling
-              ? "处理中…"
-              : serviceRunning === null
-                ? "状态未知"
-                : serviceRunning
-                  ? "运行中"
-                  : "已停止"}
-          </button>
-        </div>
-      </div>
-
-      {/* DNS 入口与上游 */}
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_minmax(360px,0.9fr)] items-start gap-4">
-        <div className="p-4 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-md">
-          <div className="flex items-center gap-2 mb-3">
-            <Server className="w-4 h-4 text-cyan-400" />
-            <h3 className="text-sm font-semibold text-white">监听配置</h3>
           </div>
 
-          <div className="space-y-3">
-            <div>
-              <div className="mb-1.5 text-xs font-medium text-slate-400">监听地址</div>
-              <div className="min-h-[132px] rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-2">
-                {editableListenAddresses.map((address, index) => (
-                  <div key={`${index}-${editableListenAddresses.length}`} className="flex items-center gap-2">
-                    <input
-                      aria-label={`监听地址 ${index + 1}`}
-                      value={address}
-                      onChange={(event) => updateCustomListenAddress(index, event.target.value)}
-                      onBlur={(event) => {
-                        const parsed = splitListenAddressInput(event.target.value);
-                        if (parsed.length <= 1) return;
-                        setConfig((prev) =>
-                          prev ? updateListenAddressList(prev, [
-                            ...editableListenAddresses.slice(0, index),
-                            ...parsed,
-                            ...editableListenAddresses.slice(index + 1),
-                          ]) : prev,
-                        );
-                      }}
-                      placeholder="192.168.1.1"
-                      className="h-9 min-w-0 flex-1 rounded-lg border border-white/10 bg-slate-950/40 px-3 font-mono text-sm text-cyan-100 outline-none transition-colors placeholder:text-slate-600 focus:border-cyan-400"
-                    />
+          {/* 1. 监听与上游（上通栏 + 下双栏） */}
+          <section id="section-network" className="scroll-mt-20 space-y-4">
+            {/* 上方通栏：解析模式 + 监听地址 + 监听端口 */}
+            <div className="p-4 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)]">
+              <div className="grid grid-cols-1 md:grid-cols-[auto_minmax(0,1fr)_120px] gap-4 items-start">
+                {/* 解析模式 */}
+                <div className="space-y-1.5">
+                  <div className="text-xs font-medium text-[var(--text-secondary)]">
+                    解析模式
+                  </div>
+                  <div className="inline-flex items-center h-8 p-0.5 bg-[var(--bg-input)] border border-[var(--border-input)] rounded-md">
                     <button
                       type="button"
-                      onClick={() => removeCustomListenAddress(index)}
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-400 transition-colors hover:border-rose-400/50 hover:text-rose-300"
-                      aria-label={`删除监听地址 ${index + 1}`}
+                      onClick={() => setConfig((prev) => (prev ? { ...prev, mode: "smart" } : prev))}
+                      className={cn(
+                        "ui-focus-ring h-6.5 px-3 rounded text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0",
+                        config.mode === "smart"
+                          ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-subtle)]"
+                          : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent",
+                      )}
                     >
-                      <Trash2 className="h-4 w-4" />
+                      智能 DNS
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfig((prev) => (prev ? { ...prev, mode: "proxy" } : prev))}
+                      className={cn(
+                        "ui-focus-ring h-6.5 px-3 rounded text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0",
+                        config.mode === "proxy"
+                          ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-subtle)]"
+                          : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent",
+                      )}
+                    >
+                      代理 DNS
                     </button>
                   </div>
-                ))}
-                <button
-                  type="button"
-                  onClick={addCustomListenAddress}
-                  className="flex h-9 w-full items-center justify-center gap-2 rounded-lg border border-dashed border-cyan-400/30 bg-cyan-400/5 text-xs font-bold text-cyan-200 transition-colors hover:border-cyan-300 hover:bg-cyan-400/10"
-                >
-                  <Plus className="h-4 w-4" />
-                  添加地址
-                </button>
+                </div>
+
+                {/* 监听地址 */}
+                <div className="space-y-1.5 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-[var(--text-secondary)]">
+                      监听地址
+                    </span>
+                    <button
+                      type="button"
+                      onClick={addCustomListenAddress}
+                      className="ui-focus-ring rounded inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap"
+                    >
+                      <Plus className="w-3 h-3" />
+                      添加地址
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {editableListenAddresses.map((address, index) => (
+                      <div key={`${index}-${editableListenAddresses.length}`} className="flex items-center gap-1.5">
+                        <input
+                          aria-label={`监听地址 ${index + 1}`}
+                          value={address}
+                          onChange={(event) => updateCustomListenAddress(index, event.target.value)}
+                          onBlur={(event) => {
+                            const parsed = splitListenAddressInput(event.target.value);
+                            if (parsed.length <= 1) return;
+                            setConfig((prev) =>
+                              prev ? updateListenAddressList(prev, [
+                                ...editableListenAddresses.slice(0, index),
+                                ...parsed,
+                                ...editableListenAddresses.slice(index + 1),
+                              ]) : prev,
+                            );
+                          }}
+                          placeholder="127.0.0.1"
+                          className={inputBaseClass}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeCustomListenAddress(index)}
+                          className={iconDeleteClass}
+                          aria-label={`删除监听地址 ${index + 1}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 监听端口 */}
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="listen-port-input"
+                    className="block text-xs font-medium text-[var(--text-secondary)]"
+                  >
+                    监听端口
+                  </label>
+                  <input
+                    id="listen-port-input"
+                    type="number"
+                    value={String(config.listenPort)}
+                    onChange={(e) =>
+                      setConfig((prev) =>
+                        prev
+                          ? { ...prev, listenPort: parseInt(e.target.value, 10) || 53 }
+                          : prev,
+                      )
+                    }
+                    className={cn(inputBaseClass, "w-full")}
+                  />
+                </div>
               </div>
             </div>
 
-            <FormInput
-              label="端口"
-              value={String(config.listenPort)}
-              onChange={(v) =>
-                setConfig((prev) =>
-                  prev
-                    ? { ...prev, listenPort: parseInt(v) || 53 }
-                    : prev,
-                )
-              }
-              type="number"
-              color="cyan"
-            />
-          </div>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-md">
-          <div className="flex items-center gap-2 mb-3">
+            {/* 下方等高双栏：上游规划 */}
             {config.mode === "smart" ? (
-              <Database className="w-4 h-4 text-cyan-400" />
-            ) : (
-              <Globe className="w-4 h-4 text-indigo-400" />
-            )}
-            <h3 className="text-sm font-semibold text-white">上游规划</h3>
-          </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+                {/* 左栏：本地上游池 */}
+                <div className="p-4 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] flex flex-col">
+                  <div className="pb-3 mb-3 border-b border-[var(--border-subtle)] flex items-baseline justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                      本地上游池
+                    </h3>
+                    <span className="text-xs text-[var(--text-secondary)]">
+                      国内 / 内网域名解析
+                    </span>
+                  </div>
 
-          {config.mode === "smart" ? (
-            <div className="space-y-3">
-              <div className="min-h-[142px] rounded-xl border border-white/10 bg-white/[0.03] p-3">
-                <div className="mb-2 text-xs font-medium text-slate-400">本地上游池</div>
-                <div className="space-y-2">
-                  {config.smart.localDnsServers.map((server, index) => (
-                    <div key={`${server}-${index}`} className="flex items-center gap-2">
-                      <input
-                        aria-label={`本地上游 ${index + 1}`}
-                        value={server}
-                        onChange={(event) => updateSmartUpstream("localDnsServers", index, event.target.value)}
-                        placeholder="119.29.29.29"
-                        className="h-9 min-w-0 flex-1 rounded-lg border border-white/10 bg-slate-950/40 px-3 font-mono text-sm text-cyan-100 outline-none transition-colors placeholder:text-slate-600 focus:border-cyan-400"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => removeSmartUpstream("localDnsServers", index)}
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-400 transition-colors hover:border-rose-400/50 hover:text-rose-300"
-                        aria-label={`删除本地上游 ${index + 1}`}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  ))}
-                  <div className="flex items-center gap-2">
+                  <div className="space-y-2 flex-1">
+                    {config.smart.localDnsServers.map((server, index) => (
+                      <div key={`${server}-${index}`} className="flex items-center gap-2">
+                        <input
+                          aria-label={`本地上游 ${index + 1}`}
+                          value={server}
+                          onChange={(event) => updateSmartUpstream("localDnsServers", index, event.target.value)}
+                          placeholder="119.29.29.29"
+                          className={inputBaseClass}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeSmartUpstream("localDnsServers", index)}
+                          className={iconDeleteClass}
+                          aria-label={`删除本地上游 ${index + 1}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="pt-3 mt-3 border-t border-[var(--border-subtle)] flex items-center gap-2">
                     <input
                       aria-label="新增本地上游"
                       value={newLocalUpstream}
                       onChange={(event) => setNewLocalUpstream(event.target.value)}
                       onKeyDown={(event) => event.key === "Enter" && addSmartUpstream("localDnsServers")}
-                      placeholder="添加本地 DNS..."
-                      className="h-9 min-w-0 flex-1 rounded-lg border border-white/10 bg-slate-950/30 px-3 font-mono text-sm text-white outline-none transition-colors placeholder:text-slate-600 focus:border-cyan-400"
+                      placeholder="添加本地 DNS，如 223.5.5.5"
+                      className={inputBaseClass}
                     />
                     <button
                       type="button"
                       onClick={() => addSmartUpstream("localDnsServers")}
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-dashed border-cyan-400/40 bg-cyan-400/5 text-cyan-200 transition-colors hover:border-cyan-300 hover:bg-cyan-400/10"
+                      className={iconAddClass}
                       aria-label="添加本地上游"
                     >
-                      <Plus className="h-4 w-4" />
+                      <Plus className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 </div>
-              </div>
 
-              <div className="min-h-[142px] rounded-xl border border-white/10 bg-white/[0.03] p-3">
-                <div className="mb-2 text-xs font-medium text-slate-400">远端上游池</div>
-                <div className="space-y-2">
-                  {config.smart.remoteDnsServers.map((server, index) => (
-                    <div key={`${server}-${index}`} className="flex items-center gap-2">
-                      <input
-                        aria-label={`远端上游 ${index + 1}`}
-                        value={server}
-                        onChange={(event) => updateSmartUpstream("remoteDnsServers", index, event.target.value)}
-                        placeholder="8.8.8.8"
-                        className="h-9 min-w-0 flex-1 rounded-lg border border-white/10 bg-slate-950/40 px-3 font-mono text-sm text-cyan-100 outline-none transition-colors placeholder:text-slate-600 focus:border-cyan-400"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => removeSmartUpstream("remoteDnsServers", index)}
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-400 transition-colors hover:border-rose-400/50 hover:text-rose-300"
-                        aria-label={`删除远端上游 ${index + 1}`}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  ))}
-                  <div className="flex items-center gap-2">
+                {/* 右栏：远端上游池 */}
+                <div className="p-4 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] flex flex-col">
+                  <div className="pb-3 mb-3 border-b border-[var(--border-subtle)] flex items-baseline justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                      远端上游池
+                    </h3>
+                    <span className="text-xs text-[var(--text-secondary)]">
+                      海外 / 加密上游解析
+                    </span>
+                  </div>
+
+                  <div className="space-y-2 flex-1">
+                    {config.smart.remoteDnsServers.map((server, index) => (
+                      <div key={`${server}-${index}`} className="flex items-center gap-2">
+                        <input
+                          aria-label={`远端上游 ${index + 1}`}
+                          value={server}
+                          onChange={(event) => updateSmartUpstream("remoteDnsServers", index, event.target.value)}
+                          placeholder="tls://8.8.8.8"
+                          className={inputBaseClass}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeSmartUpstream("remoteDnsServers", index)}
+                          className={iconDeleteClass}
+                          aria-label={`删除远端上游 ${index + 1}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="pt-3 mt-3 border-t border-[var(--border-subtle)] flex items-center gap-2">
                     <input
                       aria-label="新增远端上游"
                       value={newRemoteUpstream}
                       onChange={(event) => setNewRemoteUpstream(event.target.value)}
                       onKeyDown={(event) => event.key === "Enter" && addSmartUpstream("remoteDnsServers")}
-                      placeholder="添加远端 DNS..."
-                      className="h-9 min-w-0 flex-1 rounded-lg border border-white/10 bg-slate-950/30 px-3 font-mono text-sm text-white outline-none transition-colors placeholder:text-slate-600 focus:border-cyan-400"
+                      placeholder="添加远端 DNS，如 tls://1.1.1.1"
+                      className={inputBaseClass}
                     />
                     <button
                       type="button"
                       onClick={() => addSmartUpstream("remoteDnsServers")}
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-dashed border-cyan-400/40 bg-cyan-400/5 text-cyan-200 transition-colors hover:border-cyan-300 hover:bg-cyan-400/10"
+                      className={iconAddClass}
                       aria-label="添加远端上游"
                     >
-                      <Plus className="h-4 w-4" />
+                      <Plus className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 </div>
               </div>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              <div className="min-h-[142px] rounded-xl border border-white/10 bg-white/[0.03] p-3">
-                <div className="mb-2 text-xs font-medium text-slate-400">默认上游池</div>
-                <div className="space-y-2">
+            ) : (
+              <div className="p-4 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)]">
+                <div className="pb-3 mb-3 border-b border-[var(--border-subtle)] flex items-baseline justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                    默认上游池
+                  </h3>
+                  <span className="text-xs text-[var(--text-secondary)]">
+                    代理模式下未命中自定义规则时统一转发
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                   {config.proxy.defaultDnsServers.map((server, index) => (
                     <div key={`${server}-${index}`} className="flex items-center gap-2">
                       <input
@@ -719,15 +810,15 @@ export default function DNS() {
                         value={server}
                         onChange={(event) => updateProxyUpstream(index, event.target.value)}
                         placeholder="119.29.29.29"
-                        className="h-9 min-w-0 flex-1 rounded-lg border border-white/10 bg-slate-950/40 px-3 font-mono text-sm text-indigo-100 outline-none transition-colors placeholder:text-slate-600 focus:border-indigo-400"
+                        className={inputBaseClass}
                       />
                       <button
                         type="button"
                         onClick={() => removeProxyUpstream(index)}
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-400 transition-colors hover:border-rose-400/50 hover:text-rose-300"
+                        className={iconDeleteClass}
                         aria-label={`删除默认上游 ${index + 1}`}
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   ))}
@@ -737,83 +828,85 @@ export default function DNS() {
                       value={newProxyUpstream}
                       onChange={(event) => setNewProxyUpstream(event.target.value)}
                       onKeyDown={(event) => event.key === "Enter" && addProxyUpstream()}
-                      placeholder="添加默认 DNS..."
-                      className="h-9 min-w-0 flex-1 rounded-lg border border-white/10 bg-slate-950/30 px-3 font-mono text-sm text-white outline-none transition-colors placeholder:text-slate-600 focus:border-indigo-400"
+                      placeholder="添加默认 DNS，如 8.8.8.8"
+                      className={inputBaseClass}
                     />
                     <button
                       type="button"
                       onClick={addProxyUpstream}
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-dashed border-indigo-400/40 bg-indigo-400/5 text-indigo-200 transition-colors hover:border-indigo-300 hover:bg-indigo-400/10"
+                      className={iconAddClass}
                       aria-label="添加默认上游"
                     >
-                      <Plus className="h-4 w-4" />
+                      <Plus className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 </div>
               </div>
-            </div>
-          )}
+            )}
+          </section>
+
+          {/* 2. 规则与静态解析 */}
+          <section id="section-rules" className="scroll-mt-20">
+            {config.mode === "smart" ? (
+              <SmartDnsPanel
+                config={config.smart}
+                staticHosts={config.staticHosts}
+                onUpdate={(updates) =>
+                  setConfig((prev) =>
+                    prev
+                      ? { ...prev, smart: { ...prev.smart, ...updates } }
+                      : prev,
+                  )
+                }
+                onUpdateStaticHosts={(staticHosts) =>
+                  setConfig((prev) => (prev ? { ...prev, staticHosts } : prev))
+                }
+                onSyncAssets={handleSync}
+                isSyncing={isSyncing}
+                onToggleSync={handleCronToggle}
+                isCronUpdating={isCronUpdating}
+              />
+            ) : (
+              <ProxyDnsPanel
+                config={config.proxy}
+                staticHosts={config.staticHosts}
+                onUpdate={(updates) =>
+                  setConfig((prev) =>
+                    prev
+                      ? { ...prev, proxy: { ...prev.proxy, ...updates } }
+                      : prev,
+                  )
+                }
+                onUpdateStaticHosts={(staticHosts) =>
+                  setConfig((prev) => (prev ? { ...prev, staticHosts } : prev))
+                }
+              />
+            )}
+          </section>
         </div>
-      </div>
 
-      {/* 模式面板 + AnimatePresence */}
-      <AnimatePresence mode="wait">
-        {config.mode === "smart" ? (
-          <motion.div
-            key="smart"
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -12 }}
-          >
-            <SmartDnsPanel
-              config={config.smart}
-              staticHosts={config.staticHosts}
-              onUpdate={(updates) =>
-                setConfig((prev) =>
-                  prev
-                    ? { ...prev, smart: { ...prev.smart, ...updates } }
-                    : prev,
-                )
-              }
-              onUpdateStaticHosts={(staticHosts) =>
-                setConfig((prev) => (prev ? { ...prev, staticHosts } : prev))
-              }
-              onSyncAssets={handleSync}
-              isSyncing={isSyncing}
-              onToggleSync={handleCronToggle}
-              isCronUpdating={isCronUpdating}
-            />
-          </motion.div>
-        ) : (
-          <motion.div
-            key="proxy"
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -12 }}
-          >
-            <ProxyDnsPanel
-              config={config.proxy}
-              staticHosts={config.staticHosts}
-              onUpdate={(updates) =>
-                setConfig((prev) =>
-                  prev
-                    ? { ...prev, proxy: { ...prev.proxy, ...updates } }
-                    : prev,
-                )
-              }
-              onUpdateStaticHosts={(staticHosts) =>
-                setConfig((prev) => (prev ? { ...prev, staticHosts } : prev))
-              }
-            />
-          </motion.div>
-        )}
-      </AnimatePresence>
+        {/* 视觉分割线 + 分组 2：实时状态与诊断（即时生效） */}
+        <div className="pt-6 border-t border-[var(--border-subtle)] space-y-4">
+          <div className="flex flex-wrap items-baseline gap-2.5">
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              实时状态与诊断
+            </h2>
+            <span className="text-xs text-[var(--text-secondary)]">
+              以下运维操作即时生效，无需点击“保存配置”
+            </span>
+          </div>
 
-      {/* DNS 缓存管理 */}
-      <DnsCachePanel />
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+            <section id="section-cache" className="scroll-mt-20">
+              <DnsCachePanel />
+            </section>
 
-      {/* DNS 解析测试 */}
-      <DnsTestPanel config={config} />
-    </div>
+            <section id="section-test" className="scroll-mt-20">
+              <DnsTestPanel config={config} />
+            </section>
+          </div>
+        </div>
+      </main>
+    </>
   );
 }

@@ -1,7 +1,5 @@
 import { useEffect, useState, startTransition } from "react";
-import { Database, Trash2, Clock, Globe, Shield } from "lucide-react";
-import { motion } from "motion/react";
-import { cn } from "../../lib/utils";
+import { Trash2, RefreshCw } from "lucide-react";
 import { api } from "../../lib/api-client";
 import { toast } from "../../stores/toast-store";
 import LoadingSpinner from "../../components/ui/LoadingSpinner";
@@ -12,10 +10,12 @@ import type { CacheEntry } from "./types";
 export default function DnsCachePanel() {
   const [cache, setCache] = useState<CacheEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
 
-  const fetchCache = async () => {
+  const fetchCache = async (manual = false) => {
+    if (manual) setIsRefreshing(true);
     try {
       const res = await api.get<CacheEntry[]>("/dns/cache");
       setCache(Array.isArray(res) ? res : []);
@@ -24,11 +24,12 @@ export default function DnsCachePanel() {
       toast.error(e instanceof Error ? e.message : "获取 DNS 缓存失败");
     } finally {
       setIsLoading(false);
+      setIsRefreshing(false);
     }
   };
 
   useEffect(() => {
-    startTransition(() => { fetchCache(); });
+    startTransition(() => { void fetchCache(false); });
   }, []);
 
   const handleClear = async () => {
@@ -54,65 +55,81 @@ export default function DnsCachePanel() {
 
   if (isLoading) {
     return (
-      <div className="p-5 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-md">
-        <LoadingSpinner size="sm" className="py-4" />
+      <div className="p-4 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)]">
+        <LoadingSpinner size="sm" className="py-6" />
       </div>
     );
   }
 
   return (
-    <div className="p-5 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-md">
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center gap-3">
-          <div className="p-1.5 rounded-lg bg-amber-500/10 text-amber-400">
-            <Database className="w-4 h-4" />
-          </div>
-          <h3 className="font-semibold text-white">DNS 缓存</h3>
-          <span className="text-[10px] text-slate-500 bg-white/5 px-2 py-0.5 rounded-full">
-            {cache.length} 条记录
+    <div className="rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)]">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-[var(--border-subtle)]">
+        <div className="flex items-baseline gap-2">
+          <h3 className="text-sm font-semibold text-[var(--text-primary)]">DNS 缓存</h3>
+          <span className="text-xs text-[var(--text-muted)] font-mono tabular-nums">
+            · {cache.length} 条
           </span>
         </div>
-        <Button
-          variant="danger"
-          size="sm"
-          icon={<Trash2 className="w-3 h-3" />}
-          onClick={() => setShowClearConfirm(true)}
-          disabled={isClearing}
-        >
-          {isClearing ? "清除中…" : "清除缓存"}
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<RefreshCw className="w-3.5 h-3.5" />}
+            onClick={() => void fetchCache(true)}
+            disabled={isRefreshing}
+          >
+            {isRefreshing ? "刷新中…" : "刷新"}
+          </Button>
+          <Button
+            variant="danger"
+            size="sm"
+            icon={<Trash2 className="w-3.5 h-3.5" />}
+            onClick={() => setShowClearConfirm(true)}
+            disabled={isClearing}
+            className="write-action"
+          >
+            {isClearing ? "清除中…" : "清除缓存"}
+          </Button>
+        </div>
       </div>
 
       {cache.length === 0 ? (
-        <div className="py-8 text-center">
-          <Shield className="w-8 h-8 text-slate-600 mx-auto mb-2" />
-          <p className="text-sm text-slate-500">DNS 缓存为空</p>
+        <div className="py-8 px-4 text-center text-xs text-[var(--text-muted)]">
+          当前 DNS 缓存为空
         </div>
       ) : (
-        <div className="space-y-1 max-h-72 overflow-y-auto">
-          {cache.map((entry, idx) => (
-            <motion.div
-              key={`${entry.domain}-${entry.type}-${entry.value}-${idx}`}
-              initial={{ opacity: 0, x: -8 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: idx * 0.03 }}
-              className="flex items-center gap-3 p-2.5 rounded-lg bg-white/5 hover:bg-white/10 transition-all"
-            >
-              <Globe className="w-3 h-3 text-slate-500 shrink-0" />
-              <div className="flex-1 min-w-0">
-                <span className="text-xs text-white font-mono truncate block">
-                  {entry.domain}
-                </span>
-                <span className="text-[10px] text-slate-500">
-                  {entry.type} &rarr; {entry.value}
-                </span>
-              </div>
-              <div className="flex items-center gap-1 text-[10px] text-slate-500 shrink-0">
-                <Clock className="w-2.5 h-2.5" />
-                {formatTtl(entry.ttl)}
-              </div>
-            </motion.div>
-          ))}
+        <div className="max-h-72 overflow-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 text-xs text-[var(--text-secondary)]">
+                <th className="py-2 pl-4 pr-2 font-medium">域名</th>
+                <th className="py-2 px-2 font-medium w-16">类型</th>
+                <th className="py-2 px-2 font-medium">解析结果</th>
+                <th className="py-2 pl-2 pr-4 font-medium text-right w-16">TTL</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-subtle)] text-xs">
+              {cache.map((entry, idx) => (
+                <tr
+                  key={`${entry.domain}-${entry.type}-${entry.value}-${idx}`}
+                  className="hover:bg-[var(--bg-elevated)]/60 transition-colors"
+                >
+                  <td className="py-2 pl-4 pr-2 font-mono text-[var(--text-primary)] truncate max-w-[160px]">
+                    {entry.domain}
+                  </td>
+                  <td className="py-2 px-2 font-mono text-[var(--text-secondary)]">
+                    {entry.type}
+                  </td>
+                  <td className="py-2 px-2 font-mono text-[var(--text-primary)] break-all">
+                    {entry.value}
+                  </td>
+                  <td className="py-2 pl-2 pr-4 font-mono tabular-nums text-right text-[var(--text-muted)]">
+                    {formatTtl(entry.ttl)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
 

@@ -476,15 +476,131 @@ async function queryDnsTcp(server: string, port: number, packet: Buffer, id: num
   });
 }
 
+async function queryDnsDoh(domain: string, recordType: string): Promise<DnsWireResult> {
+  const endpoints = [
+    `https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=${encodeURIComponent(recordType)}`,
+    `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=${encodeURIComponent(recordType)}`,
+  ];
+
+  let lastError: Error | null = null;
+  for (const url of endpoints) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5_000);
+    try {
+      const response = await fetch(url, {
+        headers: { Accept: "application/dns-json" },
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        lastError = new Error(`DoH 查询失败 (HTTP ${response.status})`);
+        continue;
+      }
+      const data = (await response.json()) as {
+        Status?: number;
+        Answer?: Array<{ name?: string; type?: number; TTL?: number; data?: string }>;
+      };
+      const rcode = typeof data.Status === "number" ? data.Status : 0;
+      const status = DNS_STATUS_BY_RCODE[rcode] ?? `RCODE_${rcode}`;
+      const answers = (data.Answer ?? [])
+        .filter((item) => item.data)
+        .map((item) => {
+          const name = (item.name || domain).replace(/\.$/, "");
+          const ttl = typeof item.TTL === "number" ? item.TTL : 300;
+          const typeName = typeof item.type === "number" ? dnsTypeName(item.type) : recordType;
+          return `${name}\t${ttl}\tIN\t${typeName}\t${item.data}`;
+        });
+
+      return {
+        status,
+        answers,
+        raw: [`status: ${status}`, `answers: ${answers.length}`, ...answers].join("\n"),
+      };
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  throw lastError ?? new Error("DNS 查询失败");
+}
+
+function queryStaticHostsFallback(domain: string, recordType: string, config: DnsConfig): DnsWireResult | null {
+  if (recordType !== "A") return null;
+  const normalized = domain.trim().toLowerCase().replace(/\.$/, "");
+  const matched = config.staticHosts.find((record) => record.domain.trim().toLowerCase().replace(/\.$/, "") === normalized);
+  if (!matched || matched.ips.length === 0) return null;
+
+  const answers = matched.ips.map((ip) => `${normalized}\t60\tIN\tA\t${ip}`);
+  return {
+    status: "NOERROR",
+    answers,
+    raw: [`status: NOERROR`, `answers: ${answers.length}`, ...answers].join("\n"),
+  };
+}
+
+function recordAnswersToMockCache(result: DnsWireResult): void {
+  const cacheEntries: CacheEntry[] = [];
+  for (const line of result.answers) {
+    const parts = line.split("\t");
+    if (parts.length < 5) continue;
+    cacheEntries.push({
+      domain: parts[0]!,
+      ttl: Number(parts[1]) || 300,
+      type: parts[3]!,
+      value: parts.slice(4).join("\t"),
+    });
+  }
+  if (cacheEntries.length > 0) {
+    mosdnsService.recordMockCacheEntries(cacheEntries);
+  }
+}
+
 async function queryDns(
   domain: string,
   resolver: { server: string; port: number; transport: "udp" | "tcp" },
   recordType: string,
 ): Promise<DnsWireResult> {
+  const hasSystemd = await mosdnsService.isSystemdAvailable();
+  const currentConfig = hasSystemd ? null : await getConfig();
+  const isLocalListener = !!currentConfig && (
+    resolver.port === currentConfig.listenPort
+    && (currentConfig.listenAddresses.includes(resolver.server)
+      || resolver.server === currentConfig.listenAddress
+      || resolver.server === "127.0.0.1"
+      || resolver.server === "0.0.0.0")
+  );
+
+  if (!hasSystemd && isLocalListener && currentConfig) {
+    const status = await getStatus();
+    if (!status.running) {
+      throw new Error("mosdns 服务未运行，请先启用服务");
+    }
+
+    const staticMatch = queryStaticHostsFallback(domain, recordType, currentConfig);
+    if (staticMatch) {
+      recordAnswersToMockCache(staticMatch);
+      return staticMatch;
+    }
+
+    const dohResult = await queryDnsDoh(domain, recordType);
+    recordAnswersToMockCache(dohResult);
+    return dohResult;
+  }
+
   const { id, packet } = buildDnsQuery(domain, recordType);
-  return resolver.transport === "tcp"
-    ? queryDnsTcp(resolver.server, resolver.port, packet, id)
-    : queryDnsUdp(resolver.server, resolver.port, packet, id);
+  try {
+    return await (resolver.transport === "tcp"
+      ? queryDnsTcp(resolver.server, resolver.port, packet, id)
+      : queryDnsUdp(resolver.server, resolver.port, packet, id));
+  } catch (wireError) {
+    if (hasSystemd) {
+      throw wireError;
+    }
+
+    const dohResult = await queryDnsDoh(domain, recordType);
+    return dohResult;
+  }
 }
 
 function normalizeStatus(value: Partial<DnsStatus>): DnsStatus {

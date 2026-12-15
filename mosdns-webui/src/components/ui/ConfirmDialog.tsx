@@ -30,16 +30,26 @@ export default function ConfirmDialog({
       size="sm"
       footer={
         <>
-          <Button variant="secondary" onClick={onCancel}>
+          <Button variant="secondary" size="sm" onClick={onCancel}>
             {cancelLabel}
           </Button>
-          <Button variant={variant} onClick={onConfirm}>
-            {confirmLabel}
-          </Button>
+          {variant === "danger" ? (
+            <button
+              type="button"
+              onClick={onConfirm}
+              className="ui-focus-ring inline-flex items-center justify-center h-8 px-3 text-xs font-medium rounded-md bg-[#e11d48] text-[#fff1f2] hover:bg-[#be123c] border border-transparent transition-colors duration-150 whitespace-nowrap shrink-0"
+            >
+              {confirmLabel}
+            </button>
+          ) : (
+            <Button variant="primary" size="sm" onClick={onConfirm}>
+              {confirmLabel}
+            </Button>
+          )}
         </>
       }
     >
-      <p className="text-sm text-slate-300">{message}</p>
+      <p className="text-sm text-[var(--text-secondary)] leading-relaxed">{message}</p>
     </Modal>
   );
 }

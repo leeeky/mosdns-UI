@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { cn } from "../../lib/utils";
 
 type FocusColor = "green" | "blue" | "purple" | "cyan" | "indigo" | "emerald";
@@ -15,54 +16,45 @@ interface FormInputProps {
   className?: string;
 }
 
-const colorMap: Record<FocusColor, string> = {
-  green: "focus:border-green-500",
-  blue: "focus:border-blue-500",
-  purple: "focus:border-purple-500",
-  cyan: "focus:border-cyan-500",
-  indigo: "focus:border-indigo-500",
-  emerald: "focus:border-emerald-500",
-};
-
 export default function FormInput({
   label,
   value,
   onChange,
   placeholder,
   type = "text",
-  color = "cyan",
   error,
   required = false,
   disabled = false,
   className,
 }: FormInputProps) {
-  const inputId = `input-${label.replace(/\s+/g, "-").toLowerCase()}`;
+  const inputId = useId();
 
   return (
     <div className={cn("space-y-1.5", className)}>
-      <label
-        htmlFor={inputId}
-        className="text-[10px] font-bold text-slate-500 uppercase tracking-widest"
-      >
-        {label}
-        {required && <span className="text-red-400 ml-0.5">*</span>}
-      </label>
+      {label && (
+        <label
+          htmlFor={inputId}
+          className="block text-xs font-medium text-[var(--text-secondary)]"
+        >
+          {label}
+          {required && <span className="text-[var(--danger-text)] ml-0.5">*</span>}
+        </label>
+      )}
       <input
         id={inputId}
         type={type}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder ? `${placeholder}…` : undefined}
+        placeholder={placeholder}
         disabled={disabled}
         className={cn(
-          "w-full bg-white/5 border border-white/10 rounded-xl py-3 px-4 text-sm text-white",
-          "placeholder:text-slate-600 focus:outline-none transition-all",
-          colorMap[color],
-          error && "border-red-500/50 focus:border-red-500",
-          disabled && "opacity-50 cursor-not-allowed"
+          "ui-focus-ring w-full h-9 bg-[var(--bg-input)] border border-[var(--border-input)] hover:border-[var(--border-hover)] rounded-md px-3 text-sm text-[var(--text-primary)] font-mono tabular-nums",
+          "placeholder:font-sans placeholder:text-[var(--text-muted)] transition-colors duration-150",
+          error && "border-[var(--danger-border)]",
+          disabled && "opacity-50 cursor-not-allowed",
         )}
       />
-      {error && <p className="text-xs text-red-400 mt-1">{error}</p>}
+      {error && <p className="text-xs text-[var(--danger-text)] mt-1">{error}</p>}
     </div>
   );
 }

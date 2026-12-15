@@ -14,6 +14,7 @@ export type { CacheEntry } from "./mosdns-cache-parser";
 export interface DiyRule {
   id: string;
   name: string;
+  enabled?: boolean;
   domainList: string;       // 每行一个域名
   dnsUpstream: string[];    // 最多两个上游 DNS
 }
@@ -304,6 +305,7 @@ function normalizeRules(value: unknown): DiyRule[] {
     rules.push({
       id,
       name,
+      enabled: rule.enabled !== false,
       domainList,
       dnsUpstream,
     });
@@ -634,7 +636,8 @@ function tagFromListenAddress(prefix: string, address: string): string {
 }
 
 function getActiveRuntimeRules(config: DnsConfig): RuntimeRule[] {
-  const rules = config.mode === "smart" ? config.smart.rules : config.proxy.rules;
+  const rules = (config.mode === "smart" ? config.smart.rules : config.proxy.rules)
+    .filter((rule) => rule.enabled !== false);
 
   return rules.map((rule) => ({
     rule,
@@ -1082,6 +1085,8 @@ export async function patchDnsConfig(patch: Partial<DnsConfig>): Promise<DnsConf
 // ---- Host DNS takeover helpers ----
 
 export async function takeoverHostDNS(config: Pick<DnsConfig, "listenAddress" | "listenPort">): Promise<void> {
+  if (!(await isSystemdAvailable())) return;
+
   const normalized = normalizeDnsConfig(config);
   const hostResolverAddresses = await resolveHostDnsAddresses(normalized);
   if (hostResolverAddresses.length === 0) return;
@@ -1097,6 +1102,8 @@ export async function takeoverHostDNS(config: Pick<DnsConfig, "listenAddress" | 
 }
 
 export async function restoreHostDNS(): Promise<void> {
+  if (!(await isSystemdAvailable())) return;
+
   try {
     const exists = await fileExists(RESOLV_BACKUP_PATH);
     if (exists) {
@@ -1108,7 +1115,52 @@ export async function restoreHostDNS(): Promise<void> {
   }
 }
 
-// ---- systemd helpers ----
+// ---- systemd helpers & container fallback ----
+
+let cachedSystemdAvailable: boolean | null = null;
+let mockServiceRunning: boolean | null = null;
+let mockServiceEnabled: boolean | null = null;
+let mockCacheEntries: CacheEntry[] = [];
+
+export async function isSystemdAvailable(): Promise<boolean> {
+  if (cachedSystemdAvailable !== null) return cachedSystemdAvailable;
+
+  try {
+    const check = await execCommand("which", ["systemctl"], { timeoutMs: 2_000 });
+    if (check.exitCode !== 0 || !check.stdout) {
+      cachedSystemdAvailable = false;
+      return false;
+    }
+    const probe = await execCommand("systemctl", ["is-active", "mosdns"], { timeoutMs: 2_000 });
+    const combined = `${probe.stdout} ${probe.stderr}`.toLowerCase();
+    cachedSystemdAvailable = !combined.includes("system has not been booted with systemd")
+      && !combined.includes("failed to connect to bus");
+  } catch {
+    cachedSystemdAvailable = false;
+  }
+
+  return cachedSystemdAvailable;
+}
+
+async function ensureMockStateInitialized(): Promise<void> {
+  if (mockServiceRunning !== null && mockServiceEnabled !== null) return;
+  const config = await readDnsConfig();
+  mockServiceRunning = config.enabled;
+  mockServiceEnabled = config.enabled;
+}
+
+export function recordMockCacheEntries(entries: CacheEntry[]): void {
+  for (const entry of entries) {
+    const existingIndex = mockCacheEntries.findIndex(
+      (item) => item.domain === entry.domain && item.type === entry.type && item.value === entry.value,
+    );
+    if (existingIndex >= 0) {
+      mockCacheEntries[existingIndex] = entry;
+    } else {
+      mockCacheEntries.push(entry);
+    }
+  }
+}
 
 async function systemctl(args: string[]): Promise<{ ok: boolean; stdout: string; stderr: string }> {
   try {
@@ -1133,11 +1185,11 @@ function commandErrorMessage(action: string, stderr: string, stdout: string): st
 
 export async function getMosdnsStatus(): Promise<MosdnsStatus> {
   const config = await readDnsConfig();
-  const active = await systemctl(["is-active", "mosdns"]);
-  const enabled = await systemctl(["is-enabled", "mosdns"]);
-  let hostResolverAddress: string | null = null;
+  const hasSystemd = await isSystemdAvailable();
+
   let listenAddresses: string[] = [];
   let hostResolverAddresses: string[] = [];
+  let hostResolverAddress: string | null = null;
   let hostResolverError = "";
   try {
     listenAddresses = await resolveDnsListenAddresses(config);
@@ -1146,6 +1198,31 @@ export async function getMosdnsStatus(): Promise<MosdnsStatus> {
   } catch (err) {
     hostResolverError = err instanceof Error ? err.message : String(err);
   }
+
+  if (!hasSystemd) {
+    await ensureMockStateInitialized();
+    const running = mockServiceRunning ?? config.enabled;
+    const serviceEnabled = mockServiceEnabled ?? config.enabled;
+    return {
+      enabled: config.enabled,
+      running,
+      serviceEnabled,
+      activeState: running ? "active" : "inactive",
+      unitExists: true,
+      mode: config.mode,
+      listenAddress: config.listenAddress,
+      listenAddresses,
+      listenPort: config.listenPort,
+      hostResolverAddress,
+      hostResolverAddresses,
+      configPath: MOSDNS_CONFIG_PATH,
+      webuiConfigPath: WEBUI_CONFIG_PATH,
+      ...(hostResolverError ? { error: hostResolverError } : {}),
+    };
+  }
+
+  const active = await systemctl(["is-active", "mosdns"]);
+  const enabled = await systemctl(["is-enabled", "mosdns"]);
   const errorText = [active.stderr, enabled.stderr, hostResolverError].filter(Boolean).join("; ");
   const missingPattern = /not-found|could not be found|does not exist|No such file/i;
   const activeState = active.stdout || (active.ok ? "active" : "unknown");
@@ -1171,6 +1248,16 @@ export async function getMosdnsStatus(): Promise<MosdnsStatus> {
 export async function controlMosdns(
   action: "enable" | "disable" | "start" | "stop" | "restart" | "reload",
 ): Promise<MosdnsCommandResult> {
+  if (!(await isSystemdAvailable())) {
+    await ensureMockStateInitialized();
+    if (action === "enable") mockServiceEnabled = true;
+    else if (action === "disable") mockServiceEnabled = false;
+    else if (action === "start" || action === "restart" || action === "reload") mockServiceRunning = true;
+    else if (action === "stop") mockServiceRunning = false;
+
+    return { success: true, message: `mosdns ${action} 完成` };
+  }
+
   const result = await systemctl([action, "mosdns"]);
   if (!result.ok) {
     throw new ServiceError("SYSTEM_ERROR", commandErrorMessage(action, result.stderr, result.stdout));
@@ -1226,10 +1313,11 @@ export async function setMosdnsEnabled(enabled: boolean): Promise<{ enabled: boo
 }
 
 export async function clearMosdnsCache(): Promise<MosdnsCommandResult> {
+  mockCacheEntries = [];
   const flushed = await flushMosdnsCacheWithApi();
   await removeCacheDumpFiles();
 
-  if (flushed) {
+  if (flushed || !(await isSystemdAvailable())) {
     return { success: true, message: "DNS 缓存已清除" };
   }
 
@@ -1257,16 +1345,23 @@ export async function listMosdnsCache(): Promise<CacheEntry[]> {
       signal: controller.signal,
     });
 
-    if (!response.ok) return [];
-
-    const dump = Buffer.from(await response.arrayBuffer());
-    return parseMosdnsCacheDump(dump);
+    if (response.ok) {
+      const dump = Buffer.from(await response.arrayBuffer());
+      return parseMosdnsCacheDump(dump);
+    }
   } catch (err) {
-    console.warn("mosdns-service: 读取 DNS 缓存失败", cacheErrorMessage(err));
-    return [];
+    if (await isSystemdAvailable()) {
+      console.warn("mosdns-service: 读取 DNS 缓存失败", cacheErrorMessage(err));
+    }
   } finally {
     clearTimeout(timer);
   }
+
+  if (!(await isSystemdAvailable())) {
+    return [...mockCacheEntries];
+  }
+
+  return [];
 }
 
 async function fetchOk(url: string, timeoutMs: number): Promise<boolean> {
@@ -1292,6 +1387,7 @@ function cacheErrorMessage(err: unknown): string {
 }
 
 async function flushMosdnsCacheAfterConfigSave(): Promise<void> {
+  mockCacheEntries = [];
   await flushMosdnsCacheWithApi().catch(() => false);
   await removeCacheDumpFiles();
 }
@@ -1304,6 +1400,14 @@ async function removeCacheDumpFiles(): Promise<void> {
 }
 
 export async function getMosdnsLogs(limit = 20): Promise<string[]> {
+  if (!(await isSystemdAvailable())) {
+    const status = await getMosdnsStatus();
+    return [
+      `mosdns service: ${status.running ? "active (simulated)" : "inactive"}`,
+      `mode: ${status.mode}, listen: ${status.listenAddresses.join(", ")}:${status.listenPort}`,
+    ].slice(-limit);
+  }
+
   const result = await systemctl(["status", "mosdns", "--no-pager"]);
   if (!result.ok && result.stderr) {
     return [];

@@ -17,19 +17,19 @@ interface ButtonProps {
 
 const variantStyles: Record<ButtonVariant, string> = {
   primary:
-    "bg-gradient-to-r from-cyan-600 to-blue-600 border-cyan-500/30 text-white hover:from-cyan-500 hover:to-blue-500",
+    "bg-[var(--btn-primary-bg)] border-transparent text-[var(--btn-primary-text)] hover:bg-[var(--btn-primary-hover)] disabled:bg-[var(--btn-primary-disabled-bg)] disabled:text-[var(--btn-primary-disabled-text)] disabled:opacity-100",
   secondary:
-    "bg-white/5 border-white/10 text-white hover:bg-white/10",
+    "bg-[var(--btn-secondary-bg)] border-[var(--btn-secondary-border)] text-[var(--btn-secondary-text)] hover:bg-[var(--btn-secondary-hover)] disabled:opacity-50",
   danger:
-    "bg-red-500/20 border-red-500/30 text-red-400 hover:bg-red-500/30",
+    "bg-[var(--danger-bg)] border-[var(--danger-border)] text-[var(--danger-text)] hover:bg-[var(--danger-hover-bg)] hover:text-[var(--danger-hover-text)] disabled:opacity-50",
   ghost:
-    "bg-transparent border-transparent text-slate-400 hover:text-white hover:bg-white/5",
+    "bg-transparent border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] disabled:opacity-50",
 };
 
 const sizeStyles: Record<string, string> = {
-  sm: "px-3 py-1.5 text-xs rounded-lg gap-1.5",
-  md: "px-4 py-2.5 text-sm rounded-xl gap-2",
-  lg: "px-6 py-3 text-sm rounded-xl gap-2.5 font-bold",
+  sm: "h-8 px-3 text-xs rounded-md gap-1.5",
+  md: "h-9 px-4 text-sm rounded-md gap-2",
+  lg: "h-10 px-5 text-sm rounded-md gap-2",
 };
 
 export default function Button({
@@ -50,10 +50,10 @@ export default function Button({
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "inline-flex items-center border transition-all disabled:opacity-50 disabled:cursor-not-allowed",
+        "ui-focus-ring inline-flex items-center justify-center font-medium whitespace-nowrap shrink-0 border transition-colors duration-150 disabled:cursor-not-allowed",
         variantStyles[variant],
         sizeStyles[size],
-        className
+        className,
       )}
     >
       {icon}

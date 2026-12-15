@@ -10,7 +10,7 @@ const rootDir = join(__dirname, "..");
 const distDir = join(rootDir, "dist");
 const isProduction = process.env.NODE_ENV === "production";
 const host = process.env.HOST || "0.0.0.0";
-const port = Number(process.env.PORT || 8080);
+const port = Number(process.env.NGINX_PORT ? (process.env.DEFAULT_APP_PORT || 3000) : (process.env.PORT || 3000));
 const vitePackage = "vite";
 
 function requireBasicAuth(req: express.Request, res: express.Response, next: express.NextFunction): void {
@@ -58,7 +58,10 @@ async function main(): Promise<void> {
     const { createServer } = await import(vitePackage);
     const vite = await createServer({
       root: rootDir,
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+      },
       appType: "spa",
     });
     app.use(vite.middlewares);

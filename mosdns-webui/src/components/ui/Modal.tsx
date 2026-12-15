@@ -32,39 +32,39 @@ export default function Modal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      {/* 遮罩 */}
       <div
-        className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+        className="absolute inset-0 bg-black/55 dark:bg-black/70"
         onClick={onClose}
         aria-hidden="true"
       />
-      {/* 弹窗 — 自适应高度，最大 90vh */}
       <div
         className={cn(
-          "relative w-full max-h-[90vh] flex flex-col bg-slate-900 border border-white/10 rounded-2xl shadow-2xl overflow-hidden",
-          sizeStyles[size]
+          "relative w-full max-h-[90vh] flex flex-col bg-[var(--bg-popover)] border border-[var(--border-hover)] rounded-lg shadow-lg dark:shadow-none overflow-hidden",
+          sizeStyles[size],
         )}
       >
-        {/* 标题栏 */}
-        <div className="shrink-0 flex items-start justify-between p-6 pb-4">
+        <div className="shrink-0 flex items-start justify-between px-5 py-4 border-b border-[var(--border-subtle)]">
           <div>
-            <h2 className="text-lg font-bold text-white">{title}</h2>
+            <h2 className="text-base font-semibold text-[var(--text-primary)]">{title}</h2>
             {subtitle && (
-              <p className="text-xs text-slate-400 mt-1">{subtitle}</p>
+              <p className="text-xs text-[var(--text-secondary)] mt-1">{subtitle}</p>
             )}
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 hover:bg-white/5 rounded-xl text-slate-400 hover:text-white transition-all"
+            className="ui-focus-ring p-1.5 hover:bg-[var(--bg-elevated)] rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
             aria-label="关闭"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
-        {/* 内容 — 可滚动 */}
-        <div className="flex-1 min-h-0 px-6 pb-2 overflow-y-auto">{children}</div>
-        {/* 底部 */}
-        {footer && <div className="shrink-0 flex items-center gap-3 p-6 pt-4">{footer}</div>}
+        <div className="flex-1 min-h-0 px-5 py-4 overflow-y-auto">{children}</div>
+        {footer && (
+          <div className="shrink-0 flex items-center justify-end gap-2 px-5 py-3.5 bg-[var(--bg-card)] border-t border-[var(--border-subtle)]">
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );

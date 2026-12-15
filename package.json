@@ -1,0 +1,15 @@
+{
+  "name": "mosdns-ui-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "mosdns-webui"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=mosdns-webui",
+    "start": "npm run start --workspace=mosdns-webui",
+    "build": "npm run build --workspace=mosdns-webui",
+    "lint": "npm run lint --workspace=mosdns-webui",
+    "typecheck": "npm run typecheck --workspace=mosdns-webui"
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "name": "mosdns WebUI",
+  "description": "mosdns WebUI 智能 DNS 分流与解析管理面板",
+  "requestFramePermissions": []
+}

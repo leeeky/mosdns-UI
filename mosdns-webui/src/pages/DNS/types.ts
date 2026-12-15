@@ -2,6 +2,7 @@
 export interface DiyRule {
   id: string;
   name: string;
+  enabled?: boolean;
   domainList: string;       // 每行一个域名
   dnsUpstream: string[];    // 最多两个上游 DNS
 }
