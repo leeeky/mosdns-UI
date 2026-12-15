@@ -10,6 +10,7 @@
     "start": "npm run start --workspace=mosdns-webui",
     "build": "npm run build --workspace=mosdns-webui",
     "lint": "npm run lint --workspace=mosdns-webui",
-    "typecheck": "npm run typecheck --workspace=mosdns-webui"
+    "typecheck": "npm run typecheck --workspace=mosdns-webui",
+    "package:offline": "npm run package:offline --workspace=mosdns-webui"
   }
 }

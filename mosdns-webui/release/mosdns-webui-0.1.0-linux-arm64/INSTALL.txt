@@ -1,0 +1,31 @@
+mosdns WebUI offline package
+
+This package is self-contained for installation. It does not run apt-get,
+npm install, or download Node.js, mosdns, or rule assets during install.
+The target machine does not need Node.js, npm, mosdns, or dig preinstalled.
+
+Install on Debian/Ubuntu:
+
+  tar -xzf mosdns-webui-0.1.0-linux-arm64.tar.gz
+  cd mosdns-webui-0.1.0-linux-arm64
+  sudo bash scripts/install.sh
+
+Optional:
+
+  sudo PORT=8090 bash scripts/install.sh
+  sudo WEBUI_USERNAME=admin WEBUI_PASSWORD=change-me bash scripts/install.sh
+
+After install:
+
+  http://<server-ip>:8080
+
+Included runtime:
+
+  Node.js v20.20.2
+  mosdns v5.3.4
+  default rule assets under defaults/assets/
+
+Notes:
+
+  The web page can sync rule assets from the internet after installation.
+  Offline environments can skip that action and use the bundled defaults.

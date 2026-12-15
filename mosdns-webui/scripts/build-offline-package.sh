@@ -43,8 +43,8 @@ mkdir -p "$CACHE_DIR" "$RELEASE_DIR"
 PACKAGE_VERSION="$(node -e 'console.log(JSON.parse(require("fs").readFileSync("package.json","utf8")).version)')"
 
 resolve_node_version() {
-  if [ -n "${NODE_VERSION:-}" ]; then
-    printf '%s\n' "$NODE_VERSION"
+  if [ -n "${BUNDLE_NODE_VERSION:-}" ]; then
+    printf '%s\n' "$BUNDLE_NODE_VERSION"
     return
   fi
 
@@ -107,8 +107,12 @@ MOSDNS_URL="$(printf '%s\n' "$MOSDNS_RELEASE_INFO" | sed -n '2p')"
 MOSDNS_CACHE="${CACHE_DIR}/${MOSDNS_ASSET}"
 
 log "building frontend and bundled backend"
-if [ ! -d node_modules ]; then
-  npm ci
+if [ ! -d node_modules ] && [ ! -d ../node_modules ]; then
+  if [ -f package-lock.json ]; then
+    npm ci
+  else
+    npm install
+  fi
 fi
 npm run build
 
@@ -213,7 +217,23 @@ PY
 }
 
 log "assembling ${STAGE_DIR}"
-tar -xJf "$NODE_CACHE" -C "$STAGE_DIR/runtime/node" --strip-components=1
+if command -v xz >/dev/null 2>&1; then
+  tar -xJf "$NODE_CACHE" -C "$STAGE_DIR/runtime/node" --strip-components=1
+else
+  python3 - "$NODE_CACHE" "$STAGE_DIR/runtime/node" <<'PY'
+import sys
+import tarfile
+
+archive, dest = sys.argv[1], sys.argv[2]
+with tarfile.open(archive, "r:xz") as tf:
+    for member in tf.getmembers():
+        parts = member.name.split("/", 1)
+        if len(parts) < 2 or not parts[1]:
+            continue
+        member.name = parts[1]
+        tf.extract(member, dest)
+PY
+fi
 rm -rf \
   "$STAGE_DIR/runtime/node/include" \
   "$STAGE_DIR/runtime/node/lib/node_modules" \
