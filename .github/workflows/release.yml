@@ -73,8 +73,8 @@ jobs:
         with:
           name: mosdns-webui-${{ matrix.target_arch }}
           path: |
-            mosdns-webui/release/*.tar.gz
-            mosdns-webui/release/*.tar.gz.sha256
+            mosdns-webui/release/mosdns-webui-${{ steps.meta.outputs.version }}-${{ matrix.target_arch }}.tar.gz
+            mosdns-webui/release/mosdns-webui-${{ steps.meta.outputs.version }}-${{ matrix.target_arch }}.tar.gz.sha256
 
   release:
     name: Publish GitHub Release
